@@ -4,6 +4,7 @@
  */
 package org.owasp.webgoat.lessons.sqlinjection.introduction;
 
+// Se importan las clases necesarias, incluyendo PreparedStatement
 import static java.sql.ResultSet.CONCUR_UPDATABLE;
 import static java.sql.ResultSet.TYPE_SCROLL_SENSITIVE;
 import static org.owasp.webgoat.container.assignments.AttackResultBuilder.failed;
@@ -46,20 +47,26 @@ public class SqlInjectionLesson8 implements AssignmentEndpoint {
 
   protected AttackResult injectableQueryConfidentiality(String name, String auth_tan) {
     StringBuilder output = new StringBuilder();
-    String query =
-        "SELECT * FROM employees WHERE last_name = '"
-            + name
-            + "' AND auth_tan = '"
-            + auth_tan
-            + "'";
+
+    // ---- INICIA EL ARREGLO 1 ----
+    // 1. La consulta usa '?' como marcadores seguros
+    String query = "SELECT * FROM employees WHERE last_name = ? AND auth_tan = ?";
 
     try (Connection connection = dataSource.getConnection()) {
-      try {
-        Statement statement =
-            connection.createStatement(
-                ResultSet.TYPE_SCROLL_INSENSITIVE, ResultSet.CONCUR_UPDATABLE);
-        log(connection, query);
-        ResultSet results = statement.executeQuery(query);
+      // 2. Usamos un PreparedStatement
+      try (PreparedStatement statement =
+          connection.prepareStatement(
+              query, ResultSet.TYPE_SCROLL_INSENSITIVE, ResultSet.CONCUR_UPDATABLE)) {
+
+        // 3. "Inyectamos" los valores de forma segura
+        statement.setString(1, name);
+        statement.setString(2, auth_tan);
+
+        log(connection, query); // La consulta original aún se registra (pero ahora está segura)
+
+        // 4. Ejecutamos la consulta segura
+        ResultSet results = statement.executeQuery();
+        // ---- TERMINA EL ARREGLO 1 ----
 
         if (results.getStatement() != null) {
           if (results.first()) {
@@ -89,7 +96,6 @@ public class SqlInjectionLesson8 implements AssignmentEndpoint {
             .output("<br><span class='feedback-negative'>" + e.getMessage() + "</span>")
             .build();
       }
-
     } catch (Exception e) {
       return failed(this)
           .output("<br><span class='feedback-negative'>" + e.getMessage() + "</span>")
@@ -113,35 +119,3 @@ public class SqlInjectionLesson8 implements AssignmentEndpoint {
 
       results.beforeFirst();
       while (results.next()) {
-        table.append("<tr>");
-        for (int i = 1; i < (numColumns + 1); i++) {
-          table.append("<td>" + results.getString(i) + "</td>");
-        }
-        table.append("</tr>");
-      }
-
-    } else {
-      table.append("Query Successful; however no data was returned from this query.");
-    }
-
-    table.append("</table>");
-    return (table.toString());
-  }
-
-  public static void log(Connection connection, String action) {
-    action = action.replace('\'', '"');
-    Calendar cal = Calendar.getInstance();
-    SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
-    String time = sdf.format(cal.getTime());
-
-    String logQuery =
-        "INSERT INTO access_log (time, action) VALUES ('" + time + "', '" + action + "')";
-
-    try {
-      Statement statement = connection.createStatement(TYPE_SCROLL_SENSITIVE, CONCUR_UPDATABLE);
-      statement.executeUpdate(logQuery);
-    } catch (SQLException e) {
-      System.err.println(e.getMessage());
-    }
-  }
-}
